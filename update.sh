@@ -9,9 +9,13 @@ git config --global user.name ab25cq
 make clean
 
 git add .
-git commit 
-git remote set-url origin git@github.com:ab25cq/ccpp.git
-git push -u main main
+
+git init
+git add README.md
+git commit -m "first commit"
+git branch -M main
+git remote add origin git@github.com:ab25cq/ccpp.git
+git push -u origin main
 
 
 
