@@ -17,5 +17,7 @@ git branch -M main
 git remote add origin git@github.com:ab25cq/ccpp.git
 git push -u origin main
 
-
+git remote add origin https://github.com/ab25cq/ccpp.git
+git branch -M main
+git push -u origin main
 
