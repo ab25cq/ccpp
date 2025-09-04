@@ -23,3 +23,4 @@ Limitations (by design for now):
 Pragmas:
 - `#pragma once` is honored internally to avoid duplicate includes.
 - Other `#pragma` directives are suppressed in output by default. Set `CCPP_PRESERVE_PRAGMAS=1` to pass them through unchanged.
+# ccpp
