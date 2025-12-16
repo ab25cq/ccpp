@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/utsname.h>
 
 typedef struct {
     char *name;
@@ -112,6 +111,75 @@ static const char *mtable_get(const MacroTable *t, const char *name) {
         if (strcmp(t->items[i].name, name) == 0 && !t->items[i].is_func) return t->items[i].value;
     }
     return NULL;
+}
+
+static void set_host_macros(MacroTable *t) {
+    int is64 = (sizeof(void*) == 8);
+    union { unsigned int u; unsigned char b[4]; } endu;
+    endu.u = 0x01020304u;
+    int is_little = (endu.b[0] == 0x04);
+
+    // Common byte/bit and size hints
+    mtable_set_obj(t, "__CHAR_BIT__", "8");
+    mtable_set_obj(t, "__ORDER_LITTLE_ENDIAN__", "1234");
+    mtable_set_obj(t, "__ORDER_BIG_ENDIAN__", "4321");
+    mtable_set_obj(t, "__ORDER_PDP_ENDIAN__", "3412");
+    mtable_set_obj(t, "__BYTE_ORDER__", is_little ? "1234" : "4321");
+    if (is_little) mtable_set_obj(t, "__LITTLE_ENDIAN__", "1"); else mtable_set_obj(t, "__BIG_ENDIAN__", "1");
+    const char *psz = is64 ? "8" : "4";
+    mtable_set_obj(t, "__SIZEOF_POINTER__", psz);
+    mtable_set_obj(t, "__SIZEOF_SIZE_T__", psz);
+    mtable_set_obj(t, "__SIZEOF_SHORT__", "2");
+    mtable_set_obj(t, "__SIZEOF_INT__", "4");
+    mtable_set_obj(t, "__SIZEOF_LONG_LONG__", "8");
+    mtable_set_obj(t, "__SIZEOF_LONG__", is64 ? "8" : "4");
+
+#if defined(__linux__) || defined(__gnu_linux__)
+    mtable_set_obj(t, "__linux__", "1");
+    mtable_set_obj(t, "linux", "1");
+    mtable_set_obj(t, "__gnu_linux__", "1");
+    mtable_set_obj(t, "__unix__", "1");
+    mtable_set_obj(t, "__unix", "1");
+    mtable_set_obj(t, "__ELF__", "1");
+    if (is64) mtable_set_obj(t, "__LP64__", "1");
+    mtable_set_obj(t, "_GNU_SOURCE", "1");
+    mtable_set_obj(t, "_DEFAULT_SOURCE", "1");
+#elif defined(__APPLE__) && defined(__MACH__)
+    mtable_set_obj(t, "__APPLE__", "1");
+    mtable_set_obj(t, "__MACH__", "1");
+    if (is64) mtable_set_obj(t, "__LP64__", "1");
+    mtable_set_obj(t, "_DARWIN_C_SOURCE", "1");
+    mtable_set_obj(t, "_POSIX_C_SOURCE", "200809L");
+    mtable_set_obj(t, "__DARWIN_C_LEVEL", "200809L");
+    mtable_set_obj(t, "__DARWIN_NBBY", "8");
+    mtable_set_obj(t, "__DARWIN_NFDBITS", "32");
+    mtable_set_obj(t, "__DARWIN_NULL", "0");
+    mtable_set_obj(t, "_CACHED_RUNES", "256");
+#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
+    mtable_set_obj(t, "__unix__", "1");
+    mtable_set_obj(t, "__unix", "1");
+    if (is64) mtable_set_obj(t, "__LP64__", "1");
+#elif defined(__unix__) || defined(__unix)
+    mtable_set_obj(t, "__unix__", "1");
+    mtable_set_obj(t, "__unix", "1");
+    if (is64) mtable_set_obj(t, "__LP64__", "1");
+#endif
+
+#if defined(__x86_64__) || defined(__amd64__) || defined(_M_X64) || defined(_M_AMD64)
+    mtable_set_obj(t, "__x86_64__", "1");
+    mtable_set_obj(t, "__amd64__", "1");
+    mtable_set_obj(t, "__LP64__", "1");
+#elif defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+    mtable_set_obj(t, "__aarch64__", "1");
+    mtable_set_obj(t, "__arm64__", "1");
+    mtable_set_obj(t, "__LP64__", "1");
+#elif defined(__i386__) || defined(_M_IX86)
+    mtable_set_obj(t, "__i386__", "1");
+#elif defined(__riscv)
+    mtable_set_obj(t, "__riscv", "1");
+    mtable_set_obj(t, "__riscv_xlen", is64 ? "64" : "32");
+    if (is64) mtable_set_obj(t, "__LP64__", "1");
+#endif
 }
 
 static bool starts_with(const char *s, const char *prefix) {
@@ -883,31 +951,8 @@ static void preprocess(FILE *in, FILE *out, const PPOpts *opts, const char *curd
         process_define(tbl, "#define __GNUC_PREREQ(ma,mi) (((__GNUC__)*100 + (__GNUC_MINOR__)) >= ((ma)*100 + (mi)))");
         process_define(tbl, "#define __has_include(x) 0");
         process_define(tbl, "#define __has_include_next(x) 0");
-        // Detect host OS/arch/endianness at runtime for portability
-        struct utsname un;
-        memset(&un, 0, sizeof un);
-        int have_uname = uname(&un) == 0;
-        const char *sys = have_uname ? un.sysname : "";
-        const char *mach = have_uname ? un.machine : "";
-        int is64 = (sizeof(void*) == 8);
-        union { unsigned int u; unsigned char b[4]; } endu; endu.u = 0x01020304u;
-        int is_little = (endu.b[0] == 0x04);
-        // Common byte/bit and byte order macros
-        mtable_set_obj(tbl, "__CHAR_BIT__", "8");
-        mtable_set_obj(tbl, "__ORDER_LITTLE_ENDIAN__", "1234");
-        mtable_set_obj(tbl, "__ORDER_BIG_ENDIAN__", "4321");
-        mtable_set_obj(tbl, "__ORDER_PDP_ENDIAN__", "3412");
-        mtable_set_obj(tbl, "__BYTE_ORDER__", is_little ? "1234" : "4321");
-        if (is_little) mtable_set_obj(tbl, "__LITTLE_ENDIAN__", "1"); else mtable_set_obj(tbl, "__BIG_ENDIAN__", "1");
-        // Size-related macros used by many arch headers (approximate typical LP64/ILP32)
-        const char *psz = is64 ? "8" : "4";
-        mtable_set_obj(tbl, "__SIZEOF_POINTER__", psz);
-        mtable_set_obj(tbl, "__SIZEOF_SIZE_T__", psz);
-        mtable_set_obj(tbl, "__SIZEOF_SHORT__", "2");
-        mtable_set_obj(tbl, "__SIZEOF_INT__", "4");
-        mtable_set_obj(tbl, "__SIZEOF_LONG_LONG__", "8");
-        // long is pointer-sized on most Unixy LP64/ILP32 targets we care about here
-        mtable_set_obj(tbl, "__SIZEOF_LONG__", is64 ? "8" : "4");
+        // Detect host OS/arch/endianness using compile-time hints only
+        set_host_macros(tbl);
         // Provide conservative fallbacks for feature/attribute checks
         process_define(tbl, "#define __has_feature(x) 0");
         process_define(tbl, "#define __has_extension(x) 0");
@@ -925,57 +970,6 @@ static void preprocess(FILE *in, FILE *out, const PPOpts *opts, const char *curd
         process_define(tbl, "#define va_end(ap) __builtin_va_end(ap)");
         process_define(tbl, "#define va_copy(dst,src) __builtin_va_copy(dst,src)");
 
-        // Host OS/arch defaults (approximate typical compiler predefined macros), runtime-based
-        if (sys && strstr(sys, "Linux")) {
-            mtable_set_obj(tbl, "__linux__", "1");
-            mtable_set_obj(tbl, "linux", "1");
-            mtable_set_obj(tbl, "__gnu_linux__", "1");
-            mtable_set_obj(tbl, "__unix__", "1");
-            mtable_set_obj(tbl, "__unix", "1");
-            mtable_set_obj(tbl, "__ELF__", "1");
-            if (is64) mtable_set_obj(tbl, "__LP64__", "1");
-            // Provide common glibc feature-test defaults to reduce header guard errors
-            mtable_set_obj(tbl, "_GNU_SOURCE", "1");
-            mtable_set_obj(tbl, "_DEFAULT_SOURCE", "1");
-        } else if (sys && strstr(sys, "Darwin")) {
-            mtable_set_obj(tbl, "__APPLE__", "1");
-            mtable_set_obj(tbl, "__MACH__", "1");
-            if (is64) mtable_set_obj(tbl, "__LP64__", "1");
-            // Encourage Darwin/POSIX paths in headers
-            mtable_set_obj(tbl, "_DARWIN_C_SOURCE", "1");
-            mtable_set_obj(tbl, "_POSIX_C_SOURCE", "200809L");
-            // Be liberal about feature level to expose modern prototypes
-            mtable_set_obj(tbl, "__DARWIN_C_LEVEL", "200809L");
-            // Common Darwin convenience macros that appear in public headers
-            // Keep them numeric to avoid later identifier lookups in consumers.
-            mtable_set_obj(tbl, "__DARWIN_NBBY", "8");
-            // On macOS, fd_set uses 32-bit slots; define NFDBITS accordingly.
-            mtable_set_obj(tbl, "__DARWIN_NFDBITS", "32");
-            // Provide a conservative NULL to satisfy simple uses in headers
-            mtable_set_obj(tbl, "__DARWIN_NULL", "0");
-            // Some Darwin headers (runetype/ctype) expect _CACHED_RUNES to be
-            // a constant; ensure it is defined to a typical value (256) so
-            // downstream tools that don't resolve enumerators still work.
-            mtable_set_obj(tbl, "_CACHED_RUNES", "256");
-        } else if (sys && (strstr(sys, "FreeBSD") || strstr(sys, "OpenBSD") || strstr(sys, "NetBSD") || strstr(sys, "DragonFly"))) {
-            mtable_set_obj(tbl, "__unix__", "1");
-            mtable_set_obj(tbl, "__unix", "1");
-            if (is64) mtable_set_obj(tbl, "__LP64__", "1");
-        }
-        // Arch detection via uname machine
-        if (mach && (strstr(mach, "x86_64") || strstr(mach, "amd64"))) {
-            mtable_set_obj(tbl, "__x86_64__", "1");
-            mtable_set_obj(tbl, "__amd64__", "1");
-        } else if (mach && (strstr(mach, "aarch64") || strstr(mach, "arm64"))) {
-            mtable_set_obj(tbl, "__aarch64__", "1");
-            mtable_set_obj(tbl, "__arm64__", "1");
-        } else if (mach && (strstr(mach, "i386") || strstr(mach, "i686") || strstr(mach, "x86"))) {
-            mtable_set_obj(tbl, "__i386__", "1");
-        } else if (mach && (strstr(mach, "riscv64") || strstr(mach, "riscv32") || strstr(mach, "riscv"))) {
-            mtable_set_obj(tbl, "__riscv", "1");
-            if (strstr(mach, "64")) { mtable_set_obj(tbl, "__riscv_xlen", "64"); if (is64) mtable_set_obj(tbl, "__LP64__", "1"); }
-            else { mtable_set_obj(tbl, "__riscv_xlen", "32"); }
-        }
         if (opts) {
             for (size_t di=0; di<opts->ncmd_defs; ++di) {
                 const char *d = opts->cmd_defs[di];

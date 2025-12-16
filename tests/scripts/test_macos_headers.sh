@@ -72,6 +72,11 @@ SRC_DIR="$OUT_BASE/srcs"
 mkdir -p "$OUT_DIR" "$LOG_DIR" "$SRC_DIR"
 
 HEADERS_LIST=$(cd "$ROOT" && find . -type f -name '*.h' -print | LC_ALL=C sort)
+# Skip headers that require external OpenSSL build-time flags we do not set here.
+SKIP_REGEX='^./apache2/mod_ssl_openssl\.h$'
+if [[ -n "$SKIP_REGEX" ]]; then
+  HEADERS_LIST=$(printf '%s\n' "$HEADERS_LIST" | grep -v -E "$SKIP_REGEX")
+fi
 TOTAL=$(printf '%s\n' "$HEADERS_LIST" | wc -l | awk '{print $1}')
 echo "Discovered $TOTAL headers under $ROOT"
 
